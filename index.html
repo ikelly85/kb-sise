@@ -456,6 +456,49 @@
     color: var(--ink-3);
     font-family: "JetBrains Mono", monospace;
   }
+  .ratio-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--green-bg);
+    color: #065f46;
+    border-radius: 9px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .ratio-banner .gap-val {
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 600;
+    color: var(--ink-2);
+    font-size: 11.5px;
+  }
+  .trade-tabs {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+  .trade-tab {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink-2);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .trade-tab.active {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .wolse-badge {
+    background: #fef3c7;
+    color: #b45309;
+  }
   .trade-section {
     margin-top: 10px;
     padding: 9px 10px 8px;
@@ -945,7 +988,12 @@
           tradeFloor: String(tr["거래층"] || tr["층수"] || si["매매해당층수"] || ""),
           jeonseTradePrice: toInt(si["전세거래금액"]),
           jeonseTradeDate: si["전세계약시작년월일"] || "",
-          jeonseTradeFloor: String(si["전세해당층수"] || "")
+          jeonseTradeFloor: String(si["전세해당층수"] || ""),
+          wolseDeposit: toInt(si["월세보증금액"]),
+          wolseMonthly: toInt(si["월세금액"]),
+          wolseAskDeposit: toInt(data["매물월세보증금평균가"]),
+          wolseAskMonthly: toInt(data["매물월세평균가"]),
+          wolseAskCount: toInt(data["월세건수"])
         });
       } catch {}
     }));
@@ -972,6 +1020,8 @@
       ym: String(m["기준년월"]),
       kbSale: toInt(m["매매일반거래가"]),
       kbJeonse: toInt(m["전세일반거래가"]),
+      jeonseRate: toFloat(m["전세가율"]),
+      realJeonseRate: toFloat(m["실거래전세가율"]),
       saleAvg: toInt(m["매매실거래평균가"]),
       jeonseAvg: toInt(m["전세실거래평균가"]),
       saleVol: toInt(m["매매실거래거래량"]),
@@ -1011,6 +1061,7 @@
   let currentComplexName = "";
   let currentUnits = [];
   let selectedPyFilter = "ALL";
+  let unitTradeTabMap = {};
   let histYears = 5;
   let histType = "ALL";
   let histMonths = [];
@@ -1249,32 +1300,60 @@
       : currentUnits.filter(u => String(u.py) === selectedPyFilter);
 
     list.forEach(u => {
-      const ratio = (u.saleMid > 0 && u.jeonseMid > 0)
-        ? `${((u.jeonseMid / u.saleMid) * 100).toFixed(1)}%`
-        : "-";
+      const ratioNum = (u.saleMid > 0 && u.jeonseMid > 0) ? ((u.jeonseMid / u.saleMid) * 100).toFixed(1) : null;
+      const ratio = ratioNum ? `${ratioNum}%` : "-";
+      const gapVal = (u.saleMid > 0 && u.jeonseMid > 0) ? (u.saleMid - u.jeonseMid) : 0;
       const salePerPy = fmtPyeongPrice(u.saleMid, u.supM2, u.py);
       const jeonsePerPy = fmtPyeongPrice(u.jeonseMid, u.supM2, u.py);
-      
-      let tradeHtml = '';
+      const activeTab = unitTradeTabMap[u.aid] || "ALL";
+
       const hasSaleTrade = u.tradePrice > 0;
       const hasJeonseTrade = u.jeonseTradePrice > 0;
+      const hasWolseSise = (u.wolseDeposit > 0 || u.wolseMonthly > 0);
+      const hasWolseAsk = (u.wolseAskDeposit > 0 || u.wolseAskMonthly > 0);
 
-      if (hasSaleTrade || hasJeonseTrade) {
+      let tradeHtml = '';
+      if (activeTab === "ALL" || activeTab === "SALE") {
         if (hasSaleTrade) {
           tradeHtml += `
             <div class="trade-row">
               <span class="trade-tag"><span class="badge sale-badge">매매 실거래</span> <strong class="trade-val">${fmtEok(u.tradePrice)}</strong></span>
               <span class="trade-meta">${fmtDate(u.tradeDate)}${u.tradeFloor ? ` · ${u.tradeFloor}층` : ""}</span>
             </div>`;
+        } else if (activeTab === "SALE") {
+          tradeHtml += `<div class="trade-empty">최근 매매 실거래 내역 없음</div>`;
         }
+      }
+      if (activeTab === "ALL" || activeTab === "JEONSE") {
         if (hasJeonseTrade) {
           tradeHtml += `
             <div class="trade-row">
               <span class="trade-tag"><span class="badge jeonse-badge">전세 실거래</span> <strong class="trade-val">${fmtEok(u.jeonseTradePrice)}</strong></span>
               <span class="trade-meta">${fmtDate(u.jeonseTradeDate)}${u.jeonseTradeFloor ? ` · ${u.jeonseTradeFloor}층` : ""}</span>
             </div>`;
+        } else if (activeTab === "JEONSE") {
+          tradeHtml += `<div class="trade-empty">최근 전세 실거래 내역 없음</div>`;
         }
-      } else {
+      }
+      if (activeTab === "ALL" || activeTab === "WOLSE") {
+        if (hasWolseSise) {
+          tradeHtml += `
+            <div class="trade-row">
+              <span class="trade-tag"><span class="badge wolse-badge">월세 KB시세</span> <strong class="trade-val">${fmtEok(u.wolseDeposit)} / ${u.wolseMonthly}만</strong></span>
+              <span class="trade-meta">보증금 / 월세</span>
+            </div>`;
+        }
+        if (activeTab === "WOLSE" && hasWolseAsk) {
+          tradeHtml += `
+            <div class="trade-row">
+              <span class="trade-tag"><span class="badge wolse-badge">월세 매물평균</span> <strong class="trade-val">${fmtEok(u.wolseAskDeposit)} / ${u.wolseAskMonthly}만</strong></span>
+              <span class="trade-meta">${u.wolseAskCount ? `${u.wolseAskCount}건 평균` : ""}</span>
+            </div>`;
+        } else if (activeTab === "WOLSE" && !hasWolseSise && !hasWolseAsk) {
+          tradeHtml += `<div class="trade-empty">월세 시세·매물 정보 없음</div>`;
+        }
+      }
+      if (activeTab === "ALL" && !tradeHtml) {
         tradeHtml = `<div class="trade-empty">최근 실거래 내역 없음</div>`;
       }
 
@@ -1284,6 +1363,11 @@
             <div class="unit-py">${u.py}평${u.type ? ` (${u.type})` : ""}</div>
             <div class="unit-area">공급 ${u.supM2}㎡ · 전용 ${u.excM2}㎡${u.households ? ` · ${u.households}세대` : ""}</div>
           </div>
+          ${ratioNum ? `
+            <div class="ratio-banner">
+              <span>KB시세 전세가율 <strong>${ratio}</strong></span>
+              <span class="gap-val">갭 ${fmtEok(gapVal)}</span>
+            </div>` : ""}
           <div class="price-grid">
             <div class="price-box">
               <div class="price-label"><span>매매 일반가</span><span>${salePerPy}</span></div>
@@ -1297,6 +1381,11 @@
             </div>
           </div>
           <div class="trade-section" data-aid="${u.aid}">
+            <div class="trade-tabs">
+              ${[["ALL","전체"],["JEONSE","전세"],["WOLSE","월세"]].map(([tk, tl]) =>
+                `<button type="button" class="trade-tab ${activeTab === tk ? "active" : ""}" data-utab="${tk}" data-uaid="${u.aid}">${tl}</button>`
+              ).join("")}
+            </div>
             ${tradeHtml}
             <div class="trade-foot">
               <span>${u.baseDate ? `KB시세 기준 ${fmtDate(u.baseDate)}` : ""}</span>
@@ -1310,6 +1399,14 @@
     sheetBody.querySelectorAll("[data-py]").forEach(btn => {
       btn.addEventListener("click", () => {
         selectedPyFilter = btn.dataset.py;
+        renderUnits();
+      });
+    });
+    sheetBody.querySelectorAll(".trade-tab[data-utab]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const aid = Number(btn.dataset.uaid);
+        unitTradeTabMap[aid] = btn.dataset.utab;
         renderUnits();
       });
     });
@@ -1400,56 +1497,94 @@
   function renderHistoryBody() {
     const allSale = [];
     const allJeonse = [];
+    let totalWolseVol = 0;
     histMonths.forEach(m => {
       (m.saleTrades || []).forEach(v => allSale.push(v));
       (m.jeonseTrades || []).forEach(v => allJeonse.push(v));
+      totalWolseVol += (m.wolseVol || 0);
     });
 
     const saleMax = allSale.length ? fmtEok(Math.max(...allSale)) : "-";
     const saleMin = allSale.length ? fmtEok(Math.min(...allSale)) : "-";
     const jMax = allJeonse.length ? fmtEok(Math.max(...allJeonse)) : "-";
     const jMin = allJeonse.length ? fmtEok(Math.min(...allJeonse)) : "-";
+    const latestRate = [...histMonths].reverse().find(m => m.jeonseRate > 0);
+    const u = histTargetUnit || {};
 
     let html = `
       <div class="hist-controls">
         <div class="hist-group">
-          ${["ALL", "SALE", "JEONSE"].map(t => `
-            <button class="chip ${histType === t ? "active" : ""}" data-htype="${t}">
-              ${t === "ALL" ? "전체" : (t === "SALE" ? "매매" : "전세")}
-            </button>`).join("")}
+          ${[["ALL","전체"],["SALE","매매"],["JEONSE","전세"],["WOLSE","월세"]].map(([t, label]) => `
+            <button class="chip ${histType === t ? "active" : ""}" data-htype="${t}">${label}</button>`).join("")}
         </div>
         <div class="hist-group">
           ${[1, 3, 5, 10].map(y => `
             <button class="chip ${histYears === y ? "active" : ""}" data-hyear="${y}">${y}년</button>`).join("")}
         </div>
-      </div>
-      <div class="hist-summary">
-        <div class="hist-kpi">
-          <div class="hist-kpi-label">매매 실거래 (${allSale.length}건)</div>
-          <div class="hist-kpi-val" style="color:var(--blue);">${saleMax}</div>
-          <div class="hist-kpi-sub">최고 ${saleMax} · 최저 ${saleMin}</div>
+      </div>`;
+
+    if (histType === "WOLSE") {
+      html += `
+        <div class="hist-summary">
+          <div class="hist-kpi">
+            <div class="hist-kpi-label">KB 월세 시세</div>
+            <div class="hist-kpi-val" style="color:#b45309;">${(u.wolseDeposit || u.wolseMonthly) ? `${fmtEok(u.wolseDeposit)} / ${u.wolseMonthly}만` : "-"}</div>
+            <div class="hist-kpi-sub">보증금 / 월세</div>
+          </div>
+          <div class="hist-kpi">
+            <div class="hist-kpi-label">최근 ${histYears}년 월세 거래량</div>
+            <div class="hist-kpi-val" style="color:#b45309;">${totalWolseVol.toLocaleString("ko-KR")}건</div>
+            <div class="hist-kpi-sub">${u.wolseAskCount ? `현재 매물 평균 ${fmtEok(u.wolseAskDeposit)} / ${u.wolseAskMonthly}만 (${u.wolseAskCount}건)` : "월별 계약 건수 합계"}</div>
+          </div>
         </div>
-        <div class="hist-kpi">
-          <div class="hist-kpi-label">전세 실거래 (${allJeonse.length}건)</div>
-          <div class="hist-kpi-val" style="color:var(--green);">${jMax}</div>
-          <div class="hist-kpi-sub">최고 ${jMax} · 최저 ${jMin}</div>
+        <div class="hist-month-list">`;
+    } else {
+      html += `
+        <div class="hist-summary">
+          <div class="hist-kpi">
+            <div class="hist-kpi-label">매매 실거래 (${allSale.length}건)</div>
+            <div class="hist-kpi-val" style="color:var(--blue);">${saleMax}</div>
+            <div class="hist-kpi-sub">최고 ${saleMax} · 최저 ${saleMin}</div>
+          </div>
+          <div class="hist-kpi">
+            <div class="hist-kpi-label">전세 실거래 (${allJeonse.length}건)</div>
+            <div class="hist-kpi-val" style="color:var(--green);">${jMax}</div>
+            <div class="hist-kpi-sub">최고 ${jMax} · 최저 ${jMin}${latestRate ? ` · 전세가율 ${latestRate.jeonseRate}%` : ""}</div>
+          </div>
         </div>
-      </div>
-      ${renderHistoryChart(histMonths)}
-      <div class="hist-month-list">`;
+        ${renderHistoryChart(histMonths)}
+        <div class="hist-month-list">`;
+    }
 
     const reversed = [...histMonths].reverse();
     let shownCount = 0;
     reversed.forEach(m => {
+      const ymLabel = `${m.ym.slice(0,4)}.${m.ym.slice(4,6)}`;
+      if (histType === "WOLSE") {
+        if (!m.wolseVol) return;
+        shownCount++;
+        html += `
+          <div class="hist-month-row">
+            <div class="hist-month-head">
+              <span class="hist-ym">${ymLabel}</span>
+              <span class="hist-kb-ref">${m.kbJeonse > 0 ? `KB전세 ${fmtEok(m.kbJeonse)}` : ""}${m.jeonseRate > 0 ? ` · 전세가율 ${m.jeonseRate}%` : ""}</span>
+            </div>
+            <div class="hist-pills">
+              <span class="hist-pill" style="background:#fef3c7;color:#92400e;">월세 실거래 ${m.wolseVol}건</span>
+            </div>
+          </div>`;
+        return;
+      }
+
       const sList = (histType === "ALL" || histType === "SALE") ? (m.saleTrades || []) : [];
       const jList = (histType === "ALL" || histType === "JEONSE") ? (m.jeonseTrades || []) : [];
       if (!sList.length && !jList.length) return;
       shownCount++;
       const directSet = new Set(m.directTrades || []);
-      const ymLabel = `${m.ym.slice(0,4)}.${m.ym.slice(4,6)}`;
       const kbParts = [];
       if ((histType === "ALL" || histType === "SALE") && m.kbSale > 0) kbParts.push(`KB매매 ${fmtEok(m.kbSale)}`);
       if ((histType === "ALL" || histType === "JEONSE") && m.kbJeonse > 0) kbParts.push(`KB전세 ${fmtEok(m.kbJeonse)}`);
+      if (m.jeonseRate > 0) kbParts.push(`전세가율 ${m.jeonseRate}%`);
 
       html += `
         <div class="hist-month-row">
@@ -1469,7 +1604,7 @@
     }
 
     html += `</div>
-      <div class="hist-note">KB부동산 월별 실거래 내역 기준 (상세 계약일·층수는 최신 1건만 제공)</div>`;
+      <div class="hist-note">${histType === "WOLSE" ? "KB부동산 API는 월세의 경우 월별 실거래 건수와 현재 월세 시세·매물 평균을 제공합니다." : "KB부동산 월별 실거래 내역 기준 (상세 계약일·층수는 최신 1건만 제공)"}</div>`;
 
     histBody.innerHTML = html;
     histBody.querySelectorAll("[data-htype]").forEach(btn => {
