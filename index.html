@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KB시세 빠른조회</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #eef1f5;
+    --ink: #14171f;
+    --ink-2: #5b6475;
+    --ink-3: #8c95a6;
+    --line: #e4e8ef;
+    --accent: #e6a100;
+    --accent-bg: #fff8e6;
+    --accent-ink: #8a5a00;
+    --blue: #2563eb;
+    --blue-bg: #eff6ff;
+    --green: #059669;
+    --shadow: 0 2px 10px rgba(20, 23, 31, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1117;
+      --surface: #181c25;
+      --surface-2: #222836;
+      --ink: #f1f4f9;
+      --ink-2: #a0a9ba;
+      --ink-3: #6b7588;
+      --line: #282f3f;
+      --accent: #f5b400;
+      --accent-bg: #2a220c;
+      --accent-ink: #ffd15c;
+      --blue: #60a5fa;
+      --blue-bg: #172554;
+      --green: #34d399;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 14px 14px calc(28px + env(safe-area-inset-bottom));
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .kb-badge {
+    background: var(--accent);
+    color: #14171f;
+    font-weight: 800;
+    font-size: 12px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    letter-spacing: -0.02em;
+  }
+  .brand h1 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.02em;
+  }
+  .sub-count {
+    font-size: 12px;
+    color: var(--ink-3);
+    font-family: "JetBrains Mono", monospace;
+  }
+
+  /* Search & Combo Panel */
+  .search-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 12px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+    position: sticky;
+    top: 8px;
+    z-index: 20;
+  }
+  .combo-row {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  select {
+    width: 100%;
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    outline: none;
+  }
+  select:focus {
+    border-color: var(--accent);
+  }
+  .input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .search-icon {
+    position: absolute;
+    left: 12px;
+    color: var(--ink-3);
+    pointer-events: none;
+    display: flex;
+  }
+  input[type="search"], input[type="text"] {
+    width: 100%;
+    height: 42px;
+    padding: 0 38px 0 36px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 15px;
+    outline: none;
+  }
+  input:focus {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+  .clear-btn {
+    position: absolute;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: none;
+    background: var(--line);
+    color: var(--ink-2);
+    font-size: 14px;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .clear-btn.show { display: flex; }
+
+  .dong-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-top: 10px;
+    margin-top: 2px;
+    scrollbar-width: none;
+  }
+  .dong-strip::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chip.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* Section Titles */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 4px 2px 10px;
+  }
+  .sec-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink-2);
+  }
+  .sec-action {
+    font-size: 12px;
+    color: var(--ink-3);
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 6px;
+  }
+
+  /* Cards */
+  .list-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  @media (min-width: 600px) {
+    .list-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .apt-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 13px 14px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+    transition: transform 0.08s ease;
+  }
+  .apt-card:active { transform: scale(0.99); }
+  .apt-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .apt-name {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+  }
+  .apt-hh {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    background: var(--surface-2);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-family: "JetBrains Mono", monospace;
+  }
+  .apt-loc {
+    font-size: 12.5px;
+    color: var(--ink-3);
+  }
+  .recent-price-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px dashed var(--line);
+    margin-top: 2px;
+    font-size: 13px;
+  }
+  .recent-py {
+    color: var(--ink-2);
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .recent-val {
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .recent-val span {
+    color: var(--ink-3);
+    font-weight: 500;
+    font-size: 11.5px;
+    margin-left: 6px;
+  }
+  .del-recent {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-3);
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .del-recent:hover { background: var(--surface-2); color: var(--ink); }
+
+  .empty-box {
+    background: var(--surface);
+    border: 1px dashed var(--line);
+    border-radius: 14px;
+    padding: 26px 16px;
+    text-align: center;
+    color: var(--ink-3);
+    font-size: 13.5px;
+  }
+  .quick-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  /* Bottom Sheet for Complex Detail */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 50;
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .backdrop.open { display: flex; }
+  .sheet {
+    width: 100%;
+    max-width: 720px;
+    max-height: 88vh;
+    background: var(--surface);
+    border-radius: 20px 20px 0 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  @media (min-width: 680px) {
+    .backdrop { align-items: center; padding: 20px; }
+    .sheet { border-radius: 20px; max-height: 84vh; }
+  }
+  .sheet-head {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sheet-title {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .sheet-sub {
+    font-size: 12.5px;
+    color: var(--ink-3);
+    margin-top: 2px;
+  }
+  .close-sheet {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: var(--surface-2);
+    color: var(--ink-2);
+    font-size: 18px;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+  .sheet-body {
+    padding: 14px 16px 20px;
+    overflow-y: auto;
+  }
+  .py-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 12px;
+    scrollbar-width: none;
+  }
+  .py-tabs::-webkit-scrollbar { display: none; }
+
+  .unit-card {
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 13px 14px;
+    margin-bottom: 10px;
+  }
+  .unit-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .unit-py {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .unit-area {
+    font-size: 12px;
+    color: var(--ink-3);
+    font-family: "JetBrains Mono", monospace;
+  }
+  .price-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .price-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 10px;
+  }
+  .price-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink-2);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .price-label span:first-child {
+    white-space: nowrap;
+  }
+  .price-label span:last-child {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+  .price-mid {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: var(--ink);
+    margin: 3px 0 2px;
+  }
+  .price-mid.sale { color: var(--blue); }
+  .price-mid.jeonse { color: var(--green); }
+  .price-range {
+    font-size: 11px;
+    color: var(--ink-3);
+    font-family: "JetBrains Mono", monospace;
+  }
+  .trade-section {
+    margin-top: 10px;
+    padding: 9px 10px 8px;
+    margin-left: -4px;
+    margin-right: -4px;
+    border-top: 1px dashed var(--line);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .trade-section:hover, .trade-section:active {
+    background: var(--surface);
+  }
+  .trade-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: var(--ink-3);
+  }
+  .trade-history-cta {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--accent-ink);
+    background: var(--accent-bg);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  /* History Modal */
+  .history-backdrop {
+    z-index: 60;
+  }
+  .hist-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .hist-group {
+    display: flex;
+    gap: 5px;
+  }
+  .hist-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .hist-kpi {
+    background: var(--surface-2);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .hist-kpi-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink-2);
+    margin-bottom: 3px;
+  }
+  .hist-kpi-val {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .hist-kpi-sub {
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-top: 2px;
+  }
+  .hist-chart-box {
+    background: var(--surface-2);
+    border-radius: 12px;
+    padding: 10px 10px 6px;
+    margin-bottom: 12px;
+  }
+  .hist-legend {
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--ink-2);
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+  }
+  .hist-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .hist-month-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .hist-month-row {
+    background: var(--surface-2);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .hist-month-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .hist-ym {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .hist-kb-ref {
+    font-size: 11px;
+    color: var(--ink-3);
+    font-family: "JetBrains Mono", monospace;
+  }
+  .hist-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hist-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    font-weight: 700;
+    font-family: "JetBrains Mono", monospace;
+    color: var(--ink);
+  }
+  .hist-pill.sale { border-left: 3px solid var(--blue); }
+  .hist-pill.jeonse { border-left: 3px solid var(--green); }
+  .hist-pill .direct-tag {
+    font-size: 9.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    font-family: "Pretendard", sans-serif;
+  }
+  .hist-note {
+    font-size: 11px;
+    color: var(--ink-3);
+    text-align: center;
+    margin-top: 12px;
+  }
+  .trade-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .trade-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+  }
+  .trade-tag .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .trade-tag .badge.sale-badge {
+    background: rgba(79, 140, 255, 0.15);
+    color: var(--blue);
+  }
+  .trade-tag .badge.jeonse-badge {
+    background: rgba(46, 204, 113, 0.15);
+    color: var(--green);
+  }
+  .trade-val {
+    font-weight: 700;
+    font-family: "JetBrains Mono", monospace;
+    color: var(--ink);
+  }
+  .trade-meta {
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  .trade-empty {
+    font-size: 11.5px;
+    color: var(--ink-3);
+    padding: 2px 0;
+  }
+  .loader {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--ink-3);
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="brand">
+      <span class="kb-badge">KB시세</span>
+      <h1>전국 빠른조회</h1>
+    </div>
+    <div class="sub-count" id="totalBadge">21,877단지</div>
+  </div>
+
+  <div class="search-panel">
+    <div class="combo-row">
+      <select id="sidoSelect" aria-label="시도 선택">
+        <option value="">전국 전체</option>
+        <option value="서울">서울특별시</option>
+        <option value="경기">경기도</option>
+        <option value="인천">인천광역시</option>
+        <option value="부산">부산광역시</option>
+        <option value="대구">대구광역시</option>
+        <option value="대전">대전광역시</option>
+        <option value="광주">광주광역시</option>
+        <option value="울산">울산광역시</option>
+        <option value="세종">세종특별자치시</option>
+        <option value="강원">강원특별자치도</option>
+        <option value="충북">충청북도</option>
+        <option value="충남">충청남도</option>
+        <option value="전북">전북특별자치도</option>
+        <option value="전남">전라남도</option>
+        <option value="경북">경상북도</option>
+        <option value="경남">경상남도</option>
+        <option value="제주">제주특별자치도</option>
+      </select>
+      <select id="sigunguSelect" aria-label="시군구 선택">
+        <option value="">시군구 전체</option>
+      </select>
+    </div>
+    <div class="input-wrap">
+      <span class="search-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </span>
+      <input id="keywordInput" type="search" placeholder="단지명·동네 검색 (예: 은마, 양지마을, 래미안)" autocomplete="off">
+      <button id="clearBtn" class="clear-btn" type="button" aria-label="검색어 지우기">×</button>
+    </div>
+    <div id="dongStrip" class="dong-strip" style="display:none;"></div>
+  </div>
+
+  <div id="recentSection">
+    <div class="sec-head">
+      <div class="sec-title">최근 조회한 아파트</div>
+      <button id="clearRecentBtn" class="sec-action" type="button" style="display:none;">전체 삭제</button>
+    </div>
+    <div id="recentList"></div>
+  </div>
+
+  <div id="resultSection" style="display:none;">
+    <div class="sec-head">
+      <div class="sec-title" id="resultTitle">검색 결과</div>
+      <button id="resetSearchBtn" class="sec-action" type="button">초기화</button>
+    </div>
+    <div id="resultList" class="list-grid"></div>
+  </div>
+</div>
+
+<div id="detailBackdrop" class="backdrop">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title" id="sheetTitle">단지명</div>
+        <div class="sheet-sub" id="sheetSub">위치 · 세대수 · 기준일</div>
+      </div>
+      <button id="closeSheetBtn" class="close-sheet" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </div>
+</div>
+
+<div id="historyBackdrop" class="backdrop history-backdrop">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title" id="histTitle">실거래 히스토리</div>
+        <div class="sheet-sub" id="histSub">평형 정보</div>
+      </div>
+      <button id="closeHistBtn" class="close-sheet" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="sheet-body" id="histBody"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  let regions = (window.initialData && window.initialData.regions) ? window.initialData.regions : [];
+  const sidoSelect = document.getElementById("sidoSelect");
+  const sigunguSelect = document.getElementById("sigunguSelect");
+  const keywordInput = document.getElementById("keywordInput");
+  const clearBtn = document.getElementById("clearBtn");
+  const dongStrip = document.getElementById("dongStrip");
+  const recentSection = document.getElementById("recentSection");
+  const recentList = document.getElementById("recentList");
+  const clearRecentBtn = document.getElementById("clearRecentBtn");
+  const resultSection = document.getElementById("resultSection");
+  const resultTitle = document.getElementById("resultTitle");
+  const resultList = document.getElementById("resultList");
+  const resetSearchBtn = document.getElementById("resetSearchBtn");
+  const detailBackdrop = document.getElementById("detailBackdrop");
+  const sheetTitle = document.getElementById("sheetTitle");
+  const sheetSub = document.getElementById("sheetSub");
+  const sheetBody = document.getElementById("sheetBody");
+  const historyBackdrop = document.getElementById("historyBackdrop");
+  const histTitle = document.getElementById("histTitle");
+  const histSub = document.getElementById("histSub");
+  const histBody = document.getElementById("histBody");
+
+  let selectedDong = "";
+  let selectedPtype = "";
+  let searchTimer = null;
+  let currentCid = null;
+  let currentComplexName = "";
+  let currentUnits = [];
+  let selectedPyFilter = "ALL";
+  let histYears = 5;
+  let histType = "ALL";
+  let histMonths = [];
+  let histTargetUnit = null;
+
+  function fmtEok(manwon) {
+    if (!manwon || manwon <= 0) return "-";
+    const eok = Math.floor(manwon / 10000);
+    const rem = Math.round(manwon % 10000);
+    if (eok === 0) return `${rem.toLocaleString("ko-KR")}만`;
+    if (rem === 0) return `${eok}억`;
+    return `${eok}억 ${rem.toLocaleString("ko-KR")}`;
+  }
+
+  function fmtPyeongPrice(manwon, supM2, py) {
+    if (!manwon || manwon <= 0) return "";
+    const exactPy = (supM2 && supM2 > 0) ? (supM2 / 3.305785) : py;
+    if (!exactPy || exactPy <= 0) return "";
+    const perPy = Math.round(manwon / exactPy);
+    return `평당 ${perPy.toLocaleString("ko-KR")}만`;
+  }
+
+  function fmtDate(s) {
+    if (!s || s.length !== 8) return s || "";
+    return `${s.slice(0,4)}.${s.slice(4,6)}.${s.slice(6,8)}`;
+  }
+
+  function populateSigungu() {
+    const sido = sidoSelect.value;
+    const prev = sigunguSelect.value;
+    const filtered = sido ? regions.filter(r => r.sido === sido) : regions;
+    sigunguSelect.innerHTML = '<option value="">시군구 전체</option>';
+    filtered.forEach(r => {
+      const opt = document.createElement("option");
+      opt.value = r.code;
+      opt.textContent = sido ? r.name : `${r.sido} ${r.name}`;
+      sigunguSelect.appendChild(opt);
+    });
+    if (filtered.some(r => r.code === prev)) {
+      sigunguSelect.value = prev;
+    } else {
+      sigunguSelect.value = "";
+      selectedDong = "";
+    }
+  }
+
+  function getRecentItems() {
+    const items = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("recent_")) {
+        try {
+          const obj = JSON.parse(localStorage.getItem(k));
+          if (obj && obj.cid) items.push(obj);
+        } catch {}
+      }
+    }
+    return items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  }
+
+  function saveRecentItem(meta, units) {
+    if (!meta || !meta.cid) return;
+    // Pick a representative unit (closest to 84m2 or first with saleMid)
+    const priced = (units || []).filter(u => u.saleMid > 0);
+    let rep = priced[0] || (units && units[0]) || null;
+    if (priced.length > 1) {
+      rep = priced.reduce((best, cur) =>
+        Math.abs((cur.excM2 || 0) - 84.9) < Math.abs((best.excM2 || 0) - 84.9) ? cur : best
+      , priced[0]);
+    }
+    const entry = {
+      cid: meta.cid,
+      name: meta.name,
+      dong: meta.dong,
+      hh: meta.hhVerified ? (meta.hh || 0) : 0,
+      hhVerified: !!meta.hhVerified,
+      repPy: rep ? rep.py : 0,
+      repSale: rep ? rep.saleMid : 0,
+      repJeonse: rep ? rep.jeonseMid : 0,
+      baseDate: rep ? rep.baseDate : "",
+      ts: Date.now()
+    };
+    localStorage.setItem("recent_" + meta.cid, JSON.stringify(entry));
+    renderRecent();
+  }
+
+  function renderRecent() {
+    const items = getRecentItems();
+    clearRecentBtn.style.display = items.length ? "inline-block" : "none";
+    if (!items.length) {
+      recentList.innerHTML = `
+        <div class="empty-box">
+          아직 조회한 아파트가 없어요.<br>
+          위에서 시군구를 고르거나 단지명을 검색하면 여기에 자동으로 쌓여요.
+          <div class="quick-jumps">
+            <button class="chip" type="button" data-jump-code="4113500000" data-jump-sido="경기">분당구 보기</button>
+            <button class="chip" type="button" data-jump-code="1168000000" data-jump-sido="서울">강남구 보기</button>
+            <button class="chip" type="button" data-jump-code="1165000000" data-jump-sido="서울">서초구 보기</button>
+            <button class="chip" type="button" data-jump-code="4129000000" data-jump-sido="경기">과천시 보기</button>
+          </div>
+        </div>`;
+      recentList.querySelectorAll("[data-jump-code]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          sidoSelect.value = btn.dataset.jumpSido;
+          populateSigungu();
+          sigunguSelect.value = btn.dataset.jumpCode;
+          selectedDong = "";
+          runSearch();
+        });
+      });
+      return;
+    }
+
+    const grid = document.createElement("div");
+    grid.className = "list-grid";
+    items.forEach(it => {
+      const card = document.createElement("div");
+      card.className = "apt-card";
+      const priceHtml = it.repSale > 0
+        ? `<div class="recent-price-row">
+             <span class="recent-py">${it.repPy}평 기준</span>
+             <span class="recent-val">매매 ${fmtEok(it.repSale)}<span>전세 ${fmtEok(it.repJeonse)}</span></span>
+           </div>`
+        : "";
+      card.innerHTML = `
+        <button class="del-recent" type="button" aria-label="삭제">×</button>
+        <div class="apt-top" style="padding-right:24px;">
+          <div class="apt-name">${it.name}</div>
+        </div>
+        <div class="apt-loc">${it.dong}${it.hhVerified && it.hh ? ` · 총 ${it.hh.toLocaleString("ko-KR")}세대` : ""}</div>
+        ${priceHtml}`;
+      card.querySelector(".del-recent").addEventListener("click", (e) => {
+        e.stopPropagation();
+        localStorage.removeItem("recent_" + it.cid);
+        renderRecent();
+      });
+      card.addEventListener("click", () => openComplex(it.cid, it));
+      grid.appendChild(card);
+    });
+    recentList.innerHTML = "";
+    recentList.appendChild(grid);
+  }
+
+  async function runSearch() {
+    const q = keywordInput.value.trim();
+    const sido = sidoSelect.value;
+    const sigungu = sigunguSelect.value;
+    clearBtn.classList.toggle("show", q.length > 0);
+
+    if (!q && !sido && !sigungu) {
+      resultSection.style.display = "none";
+      recentSection.style.display = "block";
+      dongStrip.style.display = "none";
+      return;
+    }
+
+    recentSection.style.display = "none";
+    resultSection.style.display = "block";
+    resultList.innerHTML = '<div class="loader">단지를 찾고 있어요...</div>';
+
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (sido) params.set("sido", sido);
+    if (sigungu) params.set("sigungu", sigungu);
+    if (selectedDong) params.set("dong", selectedDong);
+    if (selectedPtype) params.set("ptype", selectedPtype);
+
+    try {
+      const res = await fetch("api/search?" + params.toString());
+      const data = await res.json();
+
+      if (sigungu && ((data.dongs && data.dongs.length > 1) || (data.ptypes && data.ptypes.length > 1))) {
+        dongStrip.style.display = "flex";
+        dongStrip.innerHTML = "";
+        if (data.ptypes && data.ptypes.length > 1) {
+          ["", ...data.ptypes].forEach(pt => {
+            const c = document.createElement("button");
+            c.className = "chip" + (selectedPtype === pt ? " active" : "");
+            c.textContent = pt === "" ? "전체 유형" : pt;
+            c.onclick = () => { selectedPtype = pt; runSearch(); };
+            dongStrip.appendChild(c);
+          });
+        }
+        if (data.dongs && data.dongs.length > 1) {
+          const allChip = document.createElement("button");
+          allChip.className = "chip" + (selectedDong === "" ? " active" : "");
+          allChip.textContent = "전체 동";
+          allChip.onclick = () => { selectedDong = ""; runSearch(); };
+          dongStrip.appendChild(allChip);
+          data.dongs.forEach(d => {
+            const c = document.createElement("button");
+            c.className = "chip" + (selectedDong === d ? " active" : "");
+            c.textContent = d;
+            c.onclick = () => { selectedDong = d; runSearch(); };
+            dongStrip.appendChild(c);
+          });
+        }
+      } else {
+        dongStrip.style.display = "none";
+      }
+
+      resultTitle.textContent = `검색 결과 ${data.total.toLocaleString("ko-KR")}건` + (data.total > 100 ? " (상위 100개)" : "");
+      if (!data.items.length) {
+        resultList.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">일치하는 단지가 없어요.</div>';
+        return;
+      }
+      resultList.innerHTML = "";
+      data.items.forEach(it => {
+        const card = document.createElement("div");
+        card.className = "apt-card";
+        const typeBadge = it.ptype && it.ptype !== "아파트" ? `<span class="apt-hh" style="background:var(--accent-bg);color:var(--accent-ink);">${it.ptype}</span>` : "";
+        card.innerHTML = `
+          <div class="apt-top">
+            <div class="apt-name">${it.name}</div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              ${typeBadge}
+              ${it.hhVerified && it.hh ? `<span class="apt-hh">총 ${it.hh.toLocaleString("ko-KR")}세대</span>` : ""}
+            </div>
+          </div>
+          <div class="apt-loc">${it.sido} ${it.dong}</div>`;
+        card.addEventListener("click", () => openComplex(it.cid, it));
+        resultList.appendChild(card);
+      });
+    } catch (e) {
+      resultList.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">조회 중 오류가 났어요. 다시 시도해 주세요.</div>';
+    }
+  }
+
+  function renderUnits() {
+    if (!currentUnits.length) {
+      sheetBody.innerHTML = '<div class="empty-box">등록된 평형·시세 정보가 없어요.</div>';
+      return;
+    }
+    const pys = [...new Set(currentUnits.map(u => u.py))];
+    let html = '<div class="py-tabs">';
+    html += `<button class="chip ${selectedPyFilter === "ALL" ? "active" : ""}" data-py="ALL">전체 (${currentUnits.length})</button>`;
+    pys.forEach(py => {
+      html += `<button class="chip ${selectedPyFilter === String(py) ? "active" : ""}" data-py="${py}">${py}평</button>`;
+    });
+    html += '</div>';
+
+    const list = selectedPyFilter === "ALL"
+      ? currentUnits
+      : currentUnits.filter(u => String(u.py) === selectedPyFilter);
+
+    list.forEach(u => {
+      const ratio = (u.saleMid > 0 && u.jeonseMid > 0)
+        ? `${((u.jeonseMid / u.saleMid) * 100).toFixed(1)}%`
+        : "-";
+      const salePerPy = fmtPyeongPrice(u.saleMid, u.supM2, u.py);
+      const jeonsePerPy = fmtPyeongPrice(u.jeonseMid, u.supM2, u.py);
+      
+      let tradeHtml = '';
+      const hasSaleTrade = u.tradePrice > 0;
+      const hasJeonseTrade = u.jeonseTradePrice > 0;
+
+      if (hasSaleTrade || hasJeonseTrade) {
+        if (hasSaleTrade) {
+          tradeHtml += `
+            <div class="trade-row">
+              <span class="trade-tag"><span class="badge sale-badge">매매 실거래</span> <strong class="trade-val">${fmtEok(u.tradePrice)}</strong></span>
+              <span class="trade-meta">${fmtDate(u.tradeDate)}${u.tradeFloor ? ` · ${u.tradeFloor}층` : ""}</span>
+            </div>`;
+        }
+        if (hasJeonseTrade) {
+          tradeHtml += `
+            <div class="trade-row">
+              <span class="trade-tag"><span class="badge jeonse-badge">전세 실거래</span> <strong class="trade-val">${fmtEok(u.jeonseTradePrice)}</strong></span>
+              <span class="trade-meta">${fmtDate(u.jeonseTradeDate)}${u.jeonseTradeFloor ? ` · ${u.jeonseTradeFloor}층` : ""}</span>
+            </div>`;
+        }
+      } else {
+        tradeHtml = `<div class="trade-empty">최근 실거래 내역 없음</div>`;
+      }
+
+      html += `
+        <div class="unit-card">
+          <div class="unit-head">
+            <div class="unit-py">${u.py}평${u.type ? ` (${u.type})` : ""}</div>
+            <div class="unit-area">공급 ${u.supM2}㎡ · 전용 ${u.excM2}㎡${u.households ? ` · ${u.households}세대` : ""}</div>
+          </div>
+          <div class="price-grid">
+            <div class="price-box">
+              <div class="price-label"><span>매매 일반가</span><span>${salePerPy}</span></div>
+              <div class="price-mid sale">${fmtEok(u.saleMid)}</div>
+              <div class="price-range">하 ${fmtEok(u.saleLow)} · 상 ${fmtEok(u.saleHigh)}</div>
+            </div>
+            <div class="price-box">
+              <div class="price-label"><span>전세 일반가</span><span>${jeonsePerPy ? `${jeonsePerPy} · ${ratio}` : ratio}</span></div>
+              <div class="price-mid jeonse">${fmtEok(u.jeonseMid)}</div>
+              <div class="price-range">하 ${fmtEok(u.jeonseLow)} · 상 ${fmtEok(u.jeonseHigh)}</div>
+            </div>
+          </div>
+          <div class="trade-section" data-aid="${u.aid}">
+            ${tradeHtml}
+            <div class="trade-foot">
+              <span>${u.baseDate ? `KB시세 기준 ${fmtDate(u.baseDate)}` : ""}</span>
+              <span class="trade-history-cta">실거래 히스토리 ›</span>
+            </div>
+          </div>
+        </div>`;
+    });
+
+    sheetBody.innerHTML = html;
+    sheetBody.querySelectorAll("[data-py]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectedPyFilter = btn.dataset.py;
+        renderUnits();
+      });
+    });
+    sheetBody.querySelectorAll(".trade-section[data-aid]").forEach(el => {
+      el.addEventListener("click", () => {
+        const aid = Number(el.dataset.aid);
+        const unit = currentUnits.find(u => u.aid === aid);
+        if (unit && currentCid) openHistory(currentCid, unit);
+      });
+    });
+  }
+
+  function renderHistoryChart(months) {
+    const pts = [];
+    months.forEach((m, idx) => {
+      if (histType === "ALL" || histType === "SALE") {
+        if (m.kbSale > 0) pts.push(m.kbSale);
+        (m.saleTrades || []).forEach(v => pts.push(v));
+      }
+      if (histType === "ALL" || histType === "JEONSE") {
+        if (m.kbJeonse > 0) pts.push(m.kbJeonse);
+        (m.jeonseTrades || []).forEach(v => pts.push(v));
+      }
+    });
+    if (!pts.length || months.length < 2) return "";
+    const minV = Math.min(...pts) * 0.94;
+    const maxV = Math.max(...pts) * 1.04;
+    const span = Math.max(1, maxV - minV);
+    const W = 600, H = 170, PL = 46, PR = 12, PT = 14, PB = 24;
+    const cw = W - PL - PR, ch = H - PT - PB;
+    const xAt = (i) => PL + (i / Math.max(1, months.length - 1)) * cw;
+    const yAt = (v) => PT + ch - ((v - minV) / span) * ch;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">`;
+    // Grid lines
+    for (let g = 0; g <= 3; g++) {
+      const val = minV + (span * g) / 3;
+      const y = yAt(val).toFixed(1);
+      svg += `<line x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}" stroke="var(--line)" stroke-dasharray="3,3" stroke-width="1"/>`;
+      svg += `<text x="${PL-6}" y="${Number(y)+3}" text-anchor="end" font-size="10" fill="var(--ink-3)">${fmtEok(Math.round(val))}</text>`;
+    }
+    // X-axis labels (start, mid, end)
+    const idxs = [0, Math.floor((months.length - 1) / 2), months.length - 1];
+    idxs.forEach(i => {
+      const ym = months[i].ym;
+      const lbl = `${ym.slice(2,4)}.${ym.slice(4,6)}`;
+      svg += `<text x="${xAt(i).toFixed(1)}" y="${H-6}" text-anchor="middle" font-size="10" fill="var(--ink-3)">${lbl}</text>`;
+    });
+
+    const drawLine = (key, color) => {
+      let d = "";
+      months.forEach((m, i) => {
+        const v = m[key];
+        if (v > 0) {
+          d += (d ? " L " : "M ") + `${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`;
+        }
+      });
+      if (d) svg += `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-opacity="0.7"/>`;
+    };
+
+    if (histType === "ALL" || histType === "SALE") {
+      drawLine("kbSale", "#3b82f6");
+      months.forEach((m, i) => {
+        (m.saleTrades || []).forEach(v => {
+          svg += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.2" fill="#2563eb" fill-opacity="0.85"/>`;
+        });
+      });
+    }
+    if (histType === "ALL" || histType === "JEONSE") {
+      drawLine("kbJeonse", "#10b981");
+      months.forEach((m, i) => {
+        (m.jeonseTrades || []).forEach(v => {
+          svg += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="3.2" fill="#059669" fill-opacity="0.85"/>`;
+        });
+      });
+    }
+    svg += "</svg>";
+    return `
+      <div class="hist-chart-box">
+        <div class="hist-legend">
+          ${(histType === "ALL" || histType === "SALE") ? '<span><i class="dot" style="background:#2563eb"></i>매매 실거래 (선: KB시세)</span>' : ""}
+          ${(histType === "ALL" || histType === "JEONSE") ? '<span><i class="dot" style="background:#059669"></i>전세 실거래 (선: KB시세)</span>' : ""}
+        </div>
+        ${svg}
+      </div>`;
+  }
+
+  function renderHistoryBody() {
+    const allSale = [];
+    const allJeonse = [];
+    histMonths.forEach(m => {
+      (m.saleTrades || []).forEach(v => allSale.push(v));
+      (m.jeonseTrades || []).forEach(v => allJeonse.push(v));
+    });
+
+    const saleMax = allSale.length ? fmtEok(Math.max(...allSale)) : "-";
+    const saleMin = allSale.length ? fmtEok(Math.min(...allSale)) : "-";
+    const jMax = allJeonse.length ? fmtEok(Math.max(...allJeonse)) : "-";
+    const jMin = allJeonse.length ? fmtEok(Math.min(...allJeonse)) : "-";
+
+    let html = `
+      <div class="hist-controls">
+        <div class="hist-group">
+          ${["ALL", "SALE", "JEONSE"].map(t => `
+            <button class="chip ${histType === t ? "active" : ""}" data-htype="${t}">
+              ${t === "ALL" ? "전체" : (t === "SALE" ? "매매" : "전세")}
+            </button>`).join("")}
+        </div>
+        <div class="hist-group">
+          ${[1, 3, 5, 10].map(y => `
+            <button class="chip ${histYears === y ? "active" : ""}" data-hyear="${y}">${y}년</button>`).join("")}
+        </div>
+      </div>
+      <div class="hist-summary">
+        <div class="hist-kpi">
+          <div class="hist-kpi-label">매매 실거래 (${allSale.length}건)</div>
+          <div class="hist-kpi-val" style="color:var(--blue);">${saleMax}</div>
+          <div class="hist-kpi-sub">최고 ${saleMax} · 최저 ${saleMin}</div>
+        </div>
+        <div class="hist-kpi">
+          <div class="hist-kpi-label">전세 실거래 (${allJeonse.length}건)</div>
+          <div class="hist-kpi-val" style="color:var(--green);">${jMax}</div>
+          <div class="hist-kpi-sub">최고 ${jMax} · 최저 ${jMin}</div>
+        </div>
+      </div>
+      ${renderHistoryChart(histMonths)}
+      <div class="hist-month-list">`;
+
+    const reversed = [...histMonths].reverse();
+    let shownCount = 0;
+    reversed.forEach(m => {
+      const sList = (histType === "ALL" || histType === "SALE") ? (m.saleTrades || []) : [];
+      const jList = (histType === "ALL" || histType === "JEONSE") ? (m.jeonseTrades || []) : [];
+      if (!sList.length && !jList.length) return;
+      shownCount++;
+      const directSet = new Set(m.directTrades || []);
+      const ymLabel = `${m.ym.slice(0,4)}.${m.ym.slice(4,6)}`;
+      const kbParts = [];
+      if ((histType === "ALL" || histType === "SALE") && m.kbSale > 0) kbParts.push(`KB매매 ${fmtEok(m.kbSale)}`);
+      if ((histType === "ALL" || histType === "JEONSE") && m.kbJeonse > 0) kbParts.push(`KB전세 ${fmtEok(m.kbJeonse)}`);
+
+      html += `
+        <div class="hist-month-row">
+          <div class="hist-month-head">
+            <span class="hist-ym">${ymLabel}</span>
+            <span class="hist-kb-ref">${kbParts.join(" · ")}</span>
+          </div>
+          <div class="hist-pills">
+            ${sList.map(v => `<span class="hist-pill sale"><span style="color:var(--blue);font-size:10.5px;">매매</span>${fmtEok(v)}${directSet.has(v) ? '<span class="direct-tag">직거래</span>' : ''}</span>`).join("")}
+            ${jList.map(v => `<span class="hist-pill jeonse"><span style="color:var(--green);font-size:10.5px;">전세</span>${fmtEok(v)}</span>`).join("")}
+          </div>
+        </div>`;
+    });
+
+    if (!shownCount) {
+      html += `<div class="empty-box">최근 ${histYears}년 내 해당 거래 내역이 없어요.</div>`;
+    }
+
+    html += `</div>
+      <div class="hist-note">KB부동산 월별 실거래 내역 기준 (상세 계약일·층수는 최신 1건만 제공)</div>`;
+
+    histBody.innerHTML = html;
+    histBody.querySelectorAll("[data-htype]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        histType = btn.dataset.htype;
+        renderHistoryBody();
+      });
+    });
+    histBody.querySelectorAll("[data-hyear]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        histYears = Number(btn.dataset.hyear);
+        if (histTargetUnit && currentCid) openHistory(currentCid, histTargetUnit);
+      });
+    });
+  }
+
+  async function openHistory(cid, unit) {
+    histTargetUnit = unit;
+    historyBackdrop.classList.add("open");
+    histTitle.textContent = `${currentComplexName} · ${unit.py}평 실거래`;
+    histSub.textContent = `공급 ${unit.supM2}㎡ · 전용 ${unit.excM2}㎡`;
+    histBody.innerHTML = '<div class="loader">실거래 히스토리를 불러오는 중...</div>';
+    try {
+      const res = await fetch(`api/history/${cid}/${unit.aid}?years=${histYears}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "failed");
+      histMonths = data.months || [];
+      renderHistoryBody();
+    } catch (e) {
+      histBody.innerHTML = '<div class="empty-box">실거래 히스토리를 불러오지 못했어요.</div>';
+    }
+  }
+
+  async function openComplex(cid, fallbackMeta) {
+    currentCid = cid;
+    currentComplexName = fallbackMeta ? fallbackMeta.name : "단지 시세";
+    detailBackdrop.classList.add("open");
+    sheetTitle.textContent = currentComplexName;
+    sheetSub.textContent = fallbackMeta ? `${fallbackMeta.dong || ""}${fallbackMeta.hhVerified && fallbackMeta.hh ? ` · 총 ${fallbackMeta.hh.toLocaleString("ko-KR")}세대` : ""}` : "";
+    sheetBody.innerHTML = '<div class="loader">KB부동산 실시간 시세를 불러오는 중...</div>';
+    selectedPyFilter = "ALL";
+
+    try {
+      const res = await fetch(`api/complex/${cid}`);
+      const data = await res.json();
+      const meta = data.meta || fallbackMeta;
+      if (meta) {
+        currentComplexName = meta.name || currentComplexName;
+        sheetTitle.textContent = currentComplexName;
+        const baseDate = (data.units && data.units[0] && data.units[0].baseDate) ? ` · KB기준 ${fmtDate(data.units[0].baseDate)}` : "";
+        sheetSub.textContent = `${meta.dong || ""}${meta.hh ? ` · 총 ${meta.hh.toLocaleString("ko-KR")}세대` : ""}${baseDate}`;
+      }
+      currentUnits = data.units || [];
+      renderUnits();
+      saveRecentItem(meta, currentUnits);
+    } catch (e) {
+      sheetBody.innerHTML = '<div class="empty-box">시세를 불러오지 못했어요. 잠시 후 다시 눌러 주세요.</div>';
+    }
+  }
+
+  sidoSelect.addEventListener("change", () => {
+    populateSigungu();
+    selectedDong = "";
+    selectedPtype = "";
+    runSearch();
+  });
+  sigunguSelect.addEventListener("change", () => {
+    selectedDong = "";
+    selectedPtype = "";
+    runSearch();
+  });
+  keywordInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 180);
+  });
+  clearBtn.addEventListener("click", () => {
+    keywordInput.value = "";
+    runSearch();
+    keywordInput.focus();
+  });
+  resetSearchBtn.addEventListener("click", () => {
+    sidoSelect.value = "";
+    populateSigungu();
+    keywordInput.value = "";
+    selectedDong = "";
+    selectedPtype = "";
+    runSearch();
+  });
+  clearRecentBtn.addEventListener("click", () => {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("recent_")) keys.push(k);
+    }
+    keys.forEach(k => localStorage.removeItem(k));
+    renderRecent();
+  });
+  document.getElementById("closeSheetBtn").addEventListener("click", () => {
+    detailBackdrop.classList.remove("open");
+  });
+  detailBackdrop.addEventListener("click", (e) => {
+    if (e.target === detailBackdrop) detailBackdrop.classList.remove("open");
+  });
+  document.getElementById("closeHistBtn").addEventListener("click", () => {
+    historyBackdrop.classList.remove("open");
+  });
+  historyBackdrop.addEventListener("click", (e) => {
+    if (e.target === historyBackdrop) historyBackdrop.classList.remove("open");
+  });
+
+  populateSigungu();
+  renderRecent();
+  if (!regions.length) {
+    fetch("api/load").then(r => r.json()).then(d => {
+      if (d && Array.isArray(d.regions)) {
+        regions = d.regions;
+        populateSigungu();
+      }
+    }).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
