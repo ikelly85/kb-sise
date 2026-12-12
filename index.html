@@ -761,6 +761,228 @@
 <script>
 (function() {
   let regions = (window.initialData && window.initialData.regions) ? window.initialData.regions : [];
+  let complexes = [];
+  let dataLoadedPromise = null;
+  const _sigunguCache = {};
+  const _hhCache = {};
+  const SIDO_TO_API = {
+    "서울": "서울시", "경기": "경기도", "인천": "인천시", "부산": "부산시",
+    "대구": "대구시", "대전": "대전시", "울산": "울산시", "세종": "세종특별자치시",
+    "강원": "강원도", "충북": "충청북도", "충남": "충청남도", "전북": "전라북도",
+    "광주": "전남광주", "전남": "전남광주", "경북": "경상북도", "경남": "경상남도",
+    "제주": "제주특별자치도"
+  };
+
+  function ensureStaticData() {
+    if (regions.length && complexes.length) return Promise.resolve();
+    if (!dataLoadedPromise) {
+      dataLoadedPromise = fetch("kb_data.json").then(r => r.json()).then(d => {
+        if (d && Array.isArray(d.r)) regions = d.r;
+        if (d && Array.isArray(d.c)) complexes = d.c;
+        populateSigungu();
+      });
+    }
+    return dataLoadedPromise;
+  }
+
+  function toInt(v) {
+    if (v === null || v === undefined || v === "") return 0;
+    const n = Number(String(v).replace(/,/g, ""));
+    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  }
+
+  function toFloat(v) {
+    if (v === null || v === undefined || v === "") return 0;
+    const n = Number(String(v).replace(/,/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  async function fetchSigunguAllTypes(scode) {
+    if (_sigunguCache[scode]) return _sigunguCache[scode];
+    const reg = regions.find(r => r.code === scode);
+    if (!reg) return [];
+    const sidoApi = SIDO_TO_API[reg.sido] || reg.sido;
+    const rd = await fetch(`https://api.kbland.kr/land-complex/map/stutDongAreaNameList?시도명=${encodeURIComponent(sidoApi)}&시군구명=${encodeURIComponent(reg.name)}`).then(r => r.json());
+    const dongs = (rd && rd.dataBody && rd.dataBody.data) || [];
+    if (!dongs.length) return [];
+    const merged = {};
+    await Promise.all(dongs.map(async d => {
+      try {
+        const res = await fetch(`https://api.kbland.kr/land-complex/complexComm/hscmList?법정동코드=${encodeURIComponent(d["법정동코드"])}`).then(r => r.json());
+        const rows = (res && res.dataBody && res.dataBody.data) || [];
+        rows.forEach(x => {
+          const cid = x["단지기본일련번호"];
+          const cname = x["단지명"];
+          if (cid && cname && !merged[cid]) {
+            merged[cid] = {
+              cid,
+              name: cname,
+              dong: `${reg.name} ${d["법정동명"]}`,
+              sido: reg.sido,
+              scode,
+              hh: 0,
+              ptype: x["매물종별구분명"] || "아파트"
+            };
+          }
+        });
+      } catch {}
+    }));
+    const hhMap = {};
+    complexes.forEach(row => { if (row[4] === scode) hhMap[row[0]] = row[5] || 0; });
+    const resList = Object.values(merged).map(it => ({
+      ...it,
+      hh: _hhCache[it.cid] || hhMap[it.cid] || 0,
+      hhVerified: !!_hhCache[it.cid]
+    }));
+    _sigunguCache[scode] = resList;
+    return resList;
+  }
+
+  async function staticSearch({ q, sido, sigungu, dong, ptype }) {
+    await ensureStaticData();
+    const tokens = (q || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = [];
+    const dongSet = new Set();
+    const ptypeSet = new Set();
+
+    if (sigungu) {
+      let src = await fetchSigunguAllTypes(sigungu);
+      if (!src.length) {
+        src = complexes.filter(r => r[4] === sigungu).map(r => ({
+          cid: r[0], name: r[1], dong: r[2], sido: r[3], scode: r[4], hh: r[5] || 0, ptype: "아파트"
+        }));
+      }
+      src.forEach(it => {
+        if (it.dong) {
+          const parts = it.dong.split(" ");
+          dongSet.add(parts[parts.length - 1]);
+        }
+        ptypeSet.add(it.ptype || "아파트");
+        if (dong && !it.dong.endsWith(dong)) return;
+        if (ptype && (it.ptype || "아파트") !== ptype) return;
+        if (tokens.length) {
+          const hay = `${it.name} ${it.dong} ${it.sido} ${it.ptype || ""}`.toLowerCase();
+          if (!tokens.every(t => hay.includes(t))) return;
+        }
+        matches.push(it);
+      });
+    } else {
+      for (const row of complexes) {
+        const [cid, name, rDong, rSido, rScode, hh] = row;
+        if (sido && rSido !== sido) continue;
+        if (ptype && ptype !== "아파트") continue;
+        if (tokens.length) {
+          const hay = `${name} ${rDong} ${rSido}`.toLowerCase();
+          if (!tokens.every(t => hay.includes(t))) continue;
+        }
+        matches.push({
+          cid, name, dong: rDong, sido: rSido, scode: rScode,
+          hh: _hhCache[cid] || hh || 0,
+          hhVerified: !!_hhCache[cid],
+          ptype: "아파트"
+        });
+      }
+    }
+
+    if (tokens.length) {
+      const qJoined = tokens.join("");
+      matches.sort((a, b) => {
+        const ra = a.name.toLowerCase() === qJoined ? 0 : (a.name.toLowerCase().startsWith(qJoined) ? 1 : 2);
+        const rb = b.name.toLowerCase() === qJoined ? 0 : (b.name.toLowerCase().startsWith(qJoined) ? 1 : 2);
+        if (ra !== rb) return ra - rb;
+        if ((b.hh || 0) !== (a.hh || 0)) return (b.hh || 0) - (a.hh || 0);
+        return a.name.localeCompare(b.name);
+      });
+    } else {
+      matches.sort((a, b) => ((b.hh || 0) - (a.hh || 0)) || a.name.localeCompare(b.name));
+    }
+
+    return {
+      total: matches.length,
+      items: matches.slice(0, 100),
+      dongs: [...dongSet].sort(),
+      ptypes: [...ptypeSet].sort()
+    };
+  }
+
+  async function staticComplexDetail(cid) {
+    await ensureStaticData();
+    const row = complexes.find(r => r[0] === cid);
+    const meta = row ? { cid: row[0], name: row[1], dong: row[2], sido: row[3], scode: row[4], hh: row[5] || 0 } : null;
+    const typRes = await fetch(`https://api.kbland.kr/land-complex/complex/typInfo?단지기본일련번호=${cid}`).then(r => r.json());
+    const items = (typRes && typRes.dataBody && typRes.dataBody.data) || [];
+    const units = items.filter(it => it["면적일련번호"]).map(it => {
+      const supM2 = toFloat(it["공급면적"]);
+      const excM2 = toFloat(it["전용면적"]);
+      const py = toInt(it["공급면적평"]) || Math.round(supM2 / 3.3058);
+      return {
+        aid: it["면적일련번호"],
+        type: String(it["주택형타입내용"] || ""),
+        py,
+        supM2: Math.round(supM2 * 100) / 100,
+        excM2: Math.round(excM2 * 100) / 100,
+        households: toInt(it["세대수"])
+      };
+    });
+
+    await Promise.all(units.slice(0, 16).map(async u => {
+      try {
+        const res = await fetch(`https://api.kbland.kr/land-price/price/BasePrcInfoNew?단지기본일련번호=${cid}&면적일련번호=${u.aid}`).then(r => r.json());
+        const data = (res && res.dataBody && res.dataBody.data) || {};
+        const si = (data["시세"] && data["시세"][0]) || {};
+        let tr = data["최근실거래가"] || {};
+        if (Array.isArray(tr)) tr = tr[0] || {};
+        Object.assign(u, {
+          saleLow: toInt(si["매매하한가"]),
+          saleMid: toInt(si["매매일반거래가"]),
+          saleHigh: toInt(si["매매상한가"]),
+          jeonseLow: toInt(si["전세하한가"]),
+          jeonseMid: toInt(si["전세일반거래가"]),
+          jeonseHigh: toInt(si["전세상한가"]),
+          baseDate: si["시세기준년월일"] || "",
+          tradePrice: toInt(tr["거래금액"] || tr["거래가격"] || si["매매거래금액"]),
+          tradeDate: tr["계약년월일"] || si["매매계약시작년월일"] || "",
+          tradeFloor: String(tr["거래층"] || tr["층수"] || si["매매해당층수"] || ""),
+          jeonseTradePrice: toInt(si["전세거래금액"]),
+          jeonseTradeDate: si["전세계약시작년월일"] || "",
+          jeonseTradeFloor: String(si["전세해당층수"] || "")
+        });
+      } catch {}
+    }));
+
+    units.sort((a, b) => (a.supM2 - b.supM2) || a.type.localeCompare(b.type));
+    const totalHh = units.reduce((s, u) => s + (u.households || 0), 0);
+    const outMeta = meta ? { ...meta } : { cid };
+    if (totalHh > 0) {
+      _hhCache[cid] = totalHh;
+      outMeta.hh = totalHh;
+      outMeta.hhVerified = true;
+    }
+    return { ok: true, meta: outMeta, units };
+  }
+
+  async function staticHistory(cid, aid, years) {
+    const endDt = new Date();
+    const startDt = new Date(endDt.getTime() - (365 * years + 15) * 86400000);
+    const fmtYmd = dt => `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, "0")}${String(dt.getDate()).padStart(2, "0")}`;
+    const url = `https://api.kbland.kr/land-price/price/complex/preSaleChart?거래구분=0&단지기본일련번호=${cid}&조회구분=2&면적일련번호=${aid}&면적그룹여부=0&조회시작일=${fmtYmd(startDt)}&조회종료일=${fmtYmd(endDt)}`;
+    const res = await fetch(url).then(r => r.json());
+    const rawList = (res && res.dataBody && res.dataBody.data && res.dataBody.data["시세"]) || [];
+    const months = rawList.filter(m => m["기준년월"]).map(m => ({
+      ym: String(m["기준년월"]),
+      kbSale: toInt(m["매매일반거래가"]),
+      kbJeonse: toInt(m["전세일반거래가"]),
+      saleAvg: toInt(m["매매실거래평균가"]),
+      jeonseAvg: toInt(m["전세실거래평균가"]),
+      saleVol: toInt(m["매매실거래거래량"]),
+      jeonseVol: toInt(m["전세실거래거래량"]),
+      wolseVol: toInt(m["월세실거래거래량"]),
+      saleTrades: (m["매매실거래금액리스트"] || []).map(toInt).filter(v => v > 0).sort((a, b) => b - a),
+      jeonseTrades: (m["전세실거래금액리스트"] || []).map(toInt).filter(v => v > 0).sort((a, b) => b - a),
+      directTrades: (m["직거래금액리스트"] || []).map(toInt).filter(v => v > 0)
+    }));
+    return { ok: true, months };
+  }
   const sidoSelect = document.getElementById("sidoSelect");
   const sigunguSelect = document.getElementById("sigunguSelect");
   const keywordInput = document.getElementById("keywordInput");
@@ -949,16 +1171,8 @@
     resultSection.style.display = "block";
     resultList.innerHTML = '<div class="loader">단지를 찾고 있어요...</div>';
 
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (sido) params.set("sido", sido);
-    if (sigungu) params.set("sigungu", sigungu);
-    if (selectedDong) params.set("dong", selectedDong);
-    if (selectedPtype) params.set("ptype", selectedPtype);
-
     try {
-      const res = await fetch("api/search?" + params.toString());
-      const data = await res.json();
+      const data = await staticSearch({ q, sido, sigungu, dong: selectedDong, ptype: selectedPtype });
 
       if (sigungu && ((data.dongs && data.dongs.length > 1) || (data.ptypes && data.ptypes.length > 1))) {
         dongStrip.style.display = "flex";
@@ -1279,9 +1493,8 @@
     histSub.textContent = `공급 ${unit.supM2}㎡ · 전용 ${unit.excM2}㎡`;
     histBody.innerHTML = '<div class="loader">실거래 히스토리를 불러오는 중...</div>';
     try {
-      const res = await fetch(`api/history/${cid}/${unit.aid}?years=${histYears}`);
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "failed");
+      const data = await staticHistory(cid, unit.aid, histYears);
+      if (!data.ok) throw new Error("failed");
       histMonths = data.months || [];
       renderHistoryBody();
     } catch (e) {
@@ -1299,8 +1512,7 @@
     selectedPyFilter = "ALL";
 
     try {
-      const res = await fetch(`api/complex/${cid}`);
-      const data = await res.json();
+      const data = await staticComplexDetail(cid);
       const meta = data.meta || fallbackMeta;
       if (meta) {
         currentComplexName = meta.name || currentComplexName;
@@ -1368,14 +1580,7 @@
 
   populateSigungu();
   renderRecent();
-  if (!regions.length) {
-    fetch("api/load").then(r => r.json()).then(d => {
-      if (d && Array.isArray(d.regions)) {
-        regions = d.regions;
-        populateSigungu();
-      }
-    }).catch(() => {});
-  }
+  ensureStaticData().catch(() => {});
 })();
 </script>
 </body>
