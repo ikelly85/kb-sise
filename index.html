@@ -808,6 +808,26 @@
   let dataLoadedPromise = null;
   const _sigunguCache = {};
   const _hhCache = {};
+  const _liveCache = {};
+  const FULL_TO_SIDO = {
+    "서울특별시": "서울", "서울시": "서울", "서울": "서울",
+    "부산광역시": "부산", "부산시": "부산", "부산": "부산",
+    "대구광역시": "대구", "대구시": "대구", "대구": "대구",
+    "인천광역시": "인천", "인천시": "인천", "인천": "인천",
+    "광주광역시": "광주", "광주시": "광주", "광주": "광주",
+    "대전광역시": "대전", "대전시": "대전", "대전": "대전",
+    "울산광역시": "울산", "울산시": "울산", "울산": "울산",
+    "세종특별자치시": "세종", "세종시": "세종", "세종": "세종",
+    "경기도": "경기", "경기": "경기",
+    "강원특별자치도": "강원", "강원도": "강원", "강원": "강원",
+    "충청북도": "충북", "충북": "충북",
+    "충청남도": "충남", "충남": "충남",
+    "전북특별자치도": "전북", "전라북도": "전북", "전북": "전북",
+    "전라남도": "전남", "전남": "전남",
+    "경상북도": "경북", "경북": "경북",
+    "경상남도": "경남", "경남": "경남",
+    "제주특별자치도": "제주", "제주도": "제주", "제주": "제주"
+  };
   const SIDO_TO_API = {
     "서울": "서울시", "경기": "경기도", "인천": "인천시", "부산": "부산시",
     "대구": "대구시", "대전": "대전시", "울산": "울산시", "세종": "세종특별자치시",
@@ -910,6 +930,7 @@
         matches.push(it);
       });
     } else {
+      const seenCids = new Set();
       for (const row of complexes) {
         const [cid, name, rDong, rSido, rScode, hh] = row;
         if (sido && rSido !== sido) continue;
@@ -918,12 +939,46 @@
           const hay = `${name} ${rDong} ${rSido}`.toLowerCase();
           if (!tokens.every(t => hay.includes(t))) continue;
         }
+        seenCids.add(cid);
         matches.push({
           cid, name, dong: rDong, sido: rSido, scode: rScode,
           hh: _hhCache[cid] || hh || 0,
           hhVerified: !!_hhCache[cid],
           ptype: "아파트"
         });
+      }
+      if (tokens.length) {
+        try {
+          const kw = (q || "").trim();
+          const lr = await fetch(`https://api.kbland.kr/land-complex/serch/intgraSerch?검색설정명=SRC_HSCM&검색키워드=${encodeURIComponent(kw)}&출력갯수=40&페이지설정값=1`).then(r => r.json());
+          const hscm = (lr && lr.dataBody && lr.dataBody.data && lr.dataBody.data.data && lr.dataBody.data.data.HSCM && lr.dataBody.data.data.HSCM.data) || [];
+          hscm.forEach(it => {
+            const cid = toInt(it["COMPLEX_NO"]);
+            if (!cid || seenCids.has(cid)) return;
+            const name = String(it["HSCM_NM"] || "");
+            if (!name) return;
+            const fullAddr = String(it["NEWADDRESS"] || it["BUBADDR"] || "");
+            const rawSido = fullAddr.split(/\s+/)[0] || "";
+            const rSido = FULL_TO_SIDO[rawSido] || rawSido.slice(0, 2);
+            const rDong = String(it["BUBADDR_SHORT"] || "");
+            const bcode = String(it["BUBCODE"] || "");
+            const rScode = bcode.length >= 5 ? (bcode.slice(0, 5) + "00000") : "";
+            const rPtype = String(it["SLND_PERTY_NM"] || "아파트");
+            const hh = toInt(it["THS_NUM"]);
+            const item = {
+              cid, name, dong: rDong, sido: rSido, scode: rScode,
+              hh: _hhCache[cid] || hh || 0,
+              hhVerified: !!_hhCache[cid],
+              ptype: rPtype
+            };
+            _liveCache[cid] = item;
+            ptypeSet.add(rPtype);
+            if (sido && rSido !== sido) return;
+            if (ptype && rPtype !== ptype) return;
+            seenCids.add(cid);
+            matches.push(item);
+          });
+        } catch {}
       }
     }
 
@@ -951,7 +1006,34 @@
   async function staticComplexDetail(cid) {
     await ensureStaticData();
     const row = complexes.find(r => r[0] === cid);
-    const meta = row ? { cid: row[0], name: row[1], dong: row[2], sido: row[3], scode: row[4], hh: row[5] || 0 } : null;
+    let meta = row ? { cid: row[0], name: row[1], dong: row[2], sido: row[3], scode: row[4], hh: row[5] || 0, ptype: "아파트" } : (_liveCache[cid] ? { ..._liveCache[cid] } : null);
+    if (!meta) {
+      for (const sc of Object.keys(_sigunguCache)) {
+        const found = (_sigunguCache[sc] || []).find(x => x.cid === cid);
+        if (found) { meta = { ...found }; break; }
+      }
+    }
+    if (!meta) {
+      try {
+        const mr = await fetch(`https://api.kbland.kr/land-complex/complex/main?단지기본일련번호=${cid}`).then(r => r.json());
+        const d = (mr && mr.dataBody && mr.dataBody.data) || {};
+        if (d["단지명"]) {
+          const fullAddr = String(d["신주소"] || d["도로기본주소"] || d["구주소"] || "");
+          const rawSido = fullAddr.split(/\s+/)[0] || "";
+          const rSido = FULL_TO_SIDO[rawSido] || rawSido.slice(0, 2);
+          const bcode = String(d["법정동코드"] || "");
+          meta = {
+            cid,
+            name: String(d["단지명"]),
+            dong: String(d["읍면동명"] || ""),
+            sido: rSido,
+            scode: bcode.length >= 5 ? (bcode.slice(0, 5) + "00000") : "",
+            hh: toInt(d["총세대수"]),
+            ptype: String(d["매물종별구분명"] || "아파트")
+          };
+        }
+      } catch {}
+    }
     const typRes = await fetch(`https://api.kbland.kr/land-complex/complex/typInfo?단지기본일련번호=${cid}`).then(r => r.json());
     const items = (typRes && typRes.dataBody && typRes.dataBody.data) || [];
     const units = items.filter(it => it["면적일련번호"]).map(it => {
